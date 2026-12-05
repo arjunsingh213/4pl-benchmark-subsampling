@@ -1,0 +1,24 @@
+# Python environments and caches
+.venv/
+venv/
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+
+# Build and LaTeX artifacts
+overleaf_bundle.zip
+*.aux
+*.log
+*.out
+*.toc
+*.synctex.gz
+*.fdb_latexmk
+*.fls
+
+# Third-party datasets
+data/
+
+# OS metadata
+.DS_Store
+Thumbs.db
