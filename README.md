@@ -1,6 +1,6 @@
 # Noise-Aware Optimal Subsampling of AI Benchmarks via Regularized Four-Parameter Item Response Theory
 
-**Authors:** Arjun Singh Thakur, Khadar Ali Shaik, Sai Kiran Mudiraj
+**Authors:** Arjun Singh Thakur, Khadar Ali Shaik, Sai Kiran Mudiraj, Prachi Thakur
 
 Official code, verification scripts, experiment logs, and manuscript for *Noise-Aware Optimal Subsampling of AI Benchmarks via Regularized Four-Parameter Item Response Theory*.
 
@@ -87,7 +87,7 @@ Values below are taken directly from `results/synthetic_summary_reg.csv` and `re
 ```bibtex
 @article{thakur2026noiseaware,
   title={Noise-Aware Optimal Subsampling of AI Benchmarks via Regularized Four-Parameter Item Response Theory},
-  author={Thakur, Arjun Singh and Shaik, Khadar Ali and Mudiraj, Sai Kiran},
+  author={Thakur, Arjun Singh and Shaik, Khadar Ali and Mudiraj, Sai Kiran and Thakur, Prachi},
   year={2026}
 }
 ```
