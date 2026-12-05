@@ -1,20 +1,19 @@
-\documentclass[10pt,twocolumn]{article}
-
+\documentclass[twocolumn,10pt]{article}
 \usepackage[margin=0.75in]{geometry}
-\setlength{\textfloatsep}{8pt plus 2pt minus 2pt}
-\setlength{\dbltextfloatsep}{10pt plus 2pt minus 2pt}
 \usepackage{amsmath,amssymb,amsthm}
 \usepackage{booktabs}
 \usepackage{graphicx}
-\usepackage{pgfplots}
-\pgfplotsset{compat=1.17}
 \usepackage{algorithm}
 \usepackage{algpseudocode}
 \usepackage[colorlinks=true,linkcolor=blue,citecolor=blue,urlcolor=blue]{hyperref}
 
+\setlength{\textfloatsep}{8pt plus 2pt minus 2pt}
+\setlength{\dbltextfloatsep}{8pt plus 2pt minus 2pt}
+
 \newtheorem{proposition}{Proposition}
 
 \title{Noise-Aware Optimal Subsampling of AI Benchmarks via Regularized Four-Parameter Item Response Theory}
+
 \author{Arjun Singh Thakur\\
 \small Independent Researcher
 \and
@@ -23,49 +22,46 @@ Khadar Ali Shaik\\
 \and
 Sai Kiran Mudiraj\\
 \small Independent Researcher}
-\date{\today}
+
+\date{December 5, 2026}
 
 \begin{document}
 \maketitle
 
 \begin{abstract}
-Evaluating frontier language models across full benchmark suites is slow and expensive, pushing practitioners toward compact anchor subsets during model iteration. Most subsampling pipelines assume every source label is clean. Recent benchmark audits show otherwise: static test sets hold mislabeled answer keys, ambiguous prompts, and guessing floors that skew leaderboard estimates. This study investigates combining Four-Parameter Logistic (4PL) Item Response Theory with Fisher-information subset selection under strict sample budgets. Analytically, we establish a tight attenuation bound on 4PL item information and derive exact closed-form formulas for peak information and optimal ability location when $c_j = 0$. Lowering an item's upper feasibility ceiling $d_j$ from $1.0$ to $0.8$ eliminates $31.8\%$ of peak Fisher information and pulls peak sensitivity downward by $0.267 / a_j$ units, draining measurement precision where strong models sit. We pose budget-constrained selection as a normalized log-information maximization problem with a $(1 - 1/e)$ greedy guarantee in $O(K N G)$ time, and introduce weakly informative Bayesian MAP priors to curb small-panel parameter variance. Across leak-free synthetic sweeps ($10$ seeds, $M_{\text{cal}} = 50$, $M_{\text{test}} = 30$), MAP-regularized 4PL-Fisher achieves the highest (or tied-highest) held-out Kendall $\tau$ in $19$ of $20$ $(\eta, K)$ settings while cutting ability RMSE at $K = 100$ by $41.3\%$ to $55.9\%$ relative to 2PL-Fisher ($0.192$--$0.325$ versus $0.398$--$0.554$). Comparing unregularized and MAP-regularized fits further exposes an auditing-versus-selection split: unregularized $1 - \hat{d}_j$ detects broken items at $0.894 \pm 0.020$ AUROC, whereas MAP regularization stabilizes selection across both synthetic suites and the $12$-model PSN-IRT matrix.
+Evaluating language models across full benchmark suites is slow and costly, so practitioners routinely score checkpoints on small anchor subsets. Most compression methods treat source labels as noise-free. Recent benchmark audits show otherwise: static test sets contain mislabeled answer keys, ambiguous prompts, and guessing floors that distort leaderboard estimates. We pair Four-Parameter Logistic (4PL) Item Response Theory with Fisher-information subset selection under strict evaluation budgets. Analytically, we establish a tight attenuation bound on 4PL item information and derive closed-form expressions for peak information and optimal ability location when $c_j = 0$. Lowering an item's upper feasibility ceiling $d_j$ from $1.0$ to $0.8$ removes $31.8\%$ of peak Fisher information and shifts peak sensitivity downward by $0.267/a_j$ units, reducing precision where strong models sit. We formulate budget-constrained selection as normalized log-information maximization with a $(1 - 1/e)$ greedy guarantee in $O(KNG)$ time, and add weakly informative Bayesian MAP priors to control small-panel parameter variance. Across leak-free synthetic sweeps ($10$ seeds, $M_{\mathrm{cal}} = 50$, $M_{\mathrm{test}} = 30$), MAP-regularized 4PL-Fisher achieves the highest or tied-highest held-out Kendall $\tau$ in $19$ of $20$ $(\eta, K)$ settings while cutting ability RMSE at $K = 100$ by $41.3\%$ to $55.9\%$ relative to 2PL-Fisher ($0.192\text{--}0.325$ versus $0.398\text{--}0.554$). Contrasting unregularized and MAP-regularized fits also exposes an auditing-versus-selection split: unregularized $1 - \hat{d}_j$ flags corrupted items at $0.894 \pm 0.020$ AUROC, whereas MAP regularization stabilizes subset selection across both synthetic suites and the 12-model PSN-IRT matrix.
 \end{abstract}
 
 \section{Introduction}
+Scoring checkpoints across tens of thousands of benchmark questions consumes compute and slows model iteration. To keep feedback loops fast, evaluation pipelines routinely score models on compact anchor subsets. Subsampling only works when the retained items measure capability accurately. When a benchmark contains faulty answer keys or underspecified grading rules, naive compression concentrates that noise into a smaller test set.
 
-Full-suite evaluation has grown into a practical bottleneck for model engineering. Running a checkpoint across tens of thousands of questions burns compute and slows iteration, so teams routinely score models on small representative subsets. Compression only helps when the chosen items measure capability accurately. When a benchmark contains corrupted answer keys or underspecified grading rules, naive subsampling concentrates that noise inside a smaller test set.
+Standard psychometric compression relies on the Two-Parameter Logistic (2PL) model \cite{polo2024tinybenchmarks}. That formulation assumes an arbitrarily capable model answers every item with probability approaching one. Real evaluation logs violate this assumption: strong models regularly miss questions due to broken reference keys, ambiguous wording, or multiple valid answers \cite{land2026auditing}. Under a 2PL fit, unmodeled guessing floors ($c_j > 0$) and faulty ceilings ($d_j < 1$) compress and bias latent ability scales even when coarse model rankings appear stable.
 
-Standard psychometric compression methods usually rely on the Two-Parameter Logistic (2PL) model \cite{maiapolo2024tinybenchmarks}. That setup assumes an arbitrarily capable model answers every question with probability approaching one. Real evaluation logs break this premise. Strong models regularly miss specific items because the reference key is faulty, the wording is ambiguous, or multiple valid outputs exist \cite{land2026auditing}. Under a 2PL fit, unmodeled guessing floors ($c_j > 0$) and faulty ceilings ($d_j < 1$) bias latent ability scales even when coarse rankings appear reasonable.
+Four-Parameter Logistic (4PL) Item Response Theory accounts for both effects by introducing a guessing asymptote $c_j$ and an upper feasibility ceiling $d_j$ \cite{barton1981upper}. Recent audits on large model panels show that low $d_j$ estimates reliably flag mislabeled and saturated items \cite{zhou2026lost, land2026auditing}. Moving directly from 4PL auditing to Fisher-information subsampling, however, introduces severe estimation variance. On moderate model panels ($M \le 50$), unconstrained four-parameter fits allow clean discrimination slopes $\hat{a}_j$ to spike, inflating $I_j(\theta) \propto \hat{a}_j^2$ and destabilizing greedy selection.
 
-Four-Parameter Logistic (4PL) Item Response Theory fixes this structural blind spot by adding a guessing asymptote $c_j$ and an upper feasibility ceiling $d_j$ \cite{barton1981upper}. Recent audits across large model panels confirm that low $d_j$ values flag mislabeled and saturated items reliably \cite{zhou2026psnirt,land2026auditing}. Still, moving directly from 4PL auditing to Fisher-information subsampling creates a subtle estimation trap. Fitting four unconstrained parameters per item on moderate model panels ($M \le 50$) allows clean discrimination slopes $\hat{a}_j$ to spike, inflating $I_j(\theta) \propto \hat{a}_j^2$ and destabilizing greedy selection.
-
-This paper develops and tests a complete 4PL subsampling pipeline that balances ceiling awareness against parameter variance. Specifically, we contribute:
+We study a 4PL subsampling pipeline that balances ceiling awareness against parameter variance. Our contributions are threefold:
 \begin{enumerate}
-    \item A tight upper bound on 4PL Fisher information (Proposition~1) and exact closed-form expressions for peak information loss and ability-location drift when $c_j = 0$ (Proposition~2), verified numerically to $< 10^{-8}$ error.
-    \item A normalized, monotone, submodular log-information selector with a $(1 - 1/e)$ greedy guarantee in $O(K N G)$ operations, paired with weakly informative Bayesian MAP priors on $(a_j, c_j, d_j)$.
-    \item Leak-free CPU experiments across synthetic noise-injection benchmarks and the public PSN-IRT matrix demonstrating that MAP-regularized 4PL dominates both rank recovery and ability calibration, while unregularized 4PL remains preferable for standalone corruption auditing.
+\item A tight upper bound on 4PL Fisher information (Proposition~1) and closed-form expressions for peak information loss and ability-location drift when $c_j = 0$ (Proposition~2), verified numerically to $< 10^{-8}$ error.
+\item A normalized, monotone, submodular log-information selector with a $(1 - 1/e)$ greedy guarantee in $O(KNG)$ operations, paired with weakly informative Bayesian MAP priors on $(a_j, c_j, d_j)$.
+\item Leak-free CPU experiments across synthetic noise-injection suites and the public PSN-IRT matrix showing that MAP-regularized 4PL improves both rank recovery and ability calibration over 2PL-Fisher, while unregularized 4PL remains preferable for standalone corruption auditing.
 \end{enumerate}
 
 \section{Background and Related Work}
+Item Response Theory separates item difficulty from model skill, exposing structure that raw accuracy averages obscure. In benchmark compression, \texttt{tinyBenchmarks} showed that clustering and 2PL anchor points can estimate full-suite scores with roughly one hundred examples \cite{polo2024tinybenchmarks}. Because that pipeline targets raw suite accuracy directly, it treats source labels as clean.
 
-Item Response Theory separates item difficulty from model skill, exposing structure that raw accuracy averages obscure. In benchmark compression, \texttt{tinyBenchmarks} showed that clustering and 2PL anchor points can estimate full-suite scores with roughly one hundred examples \cite{maiapolo2024tinybenchmarks}. Because that pipeline targets raw suite accuracy directly, it treats source labels as noise-free.
-
-Recent empirical audits demonstrate why clean-label assumptions fail on static leaderboards. Zhou et al.\ trained PSN-IRT, a neural 4PL model, on $41{,}871$ items across $11$ benchmarks and $12$ language models, documenting widespread saturation and low-feasibility questions \cite{zhou2026psnirt}. Independently, Land and Bikel audited $20{,}986$ items across $32$ subsets and $114$ models via forced-ceiling 4PL contrasts, flagging $874$ likely errors at $81\%$ overall precision and $95\%$ precision across the top $200$ items \cite{land2026auditing}. Table~\ref{tab:audit_summary} summarizes these reference studies. Building on those findings, we examine both unregularized and MAP-regularized 4PL fits when driving Fisher-information subsampling directly.
+Recent empirical audits show why clean-label assumptions fail on static leaderboards. Zhou et al.\ trained PSN-IRT, a neural 4PL model, on $41{,}871$ items across $11$ benchmarks and $12$ language models, documenting widespread saturation and low-feasibility questions \cite{zhou2026lost}. Independently, Land and Bikel audited $20{,}986$ items across $32$ subsets and $114$ models via forced-ceiling 4PL contrasts, flagging $874$ likely errors at $81\%$ overall precision and $95\%$ precision across the top $200$ items \cite{land2026auditing}. Table~\ref{tab:prior_work} summarizes these reference studies. Building on those findings, we examine unregularized and MAP-regularized 4PL fits when driving Fisher-information subsampling directly.
 
 \begin{table}[t]
 \centering
 \caption{Scale and primary findings of published IRT benchmark studies anchoring this work.}
-\label{tab:audit_summary}
-\footnotesize
-\setlength{\tabcolsep}{3pt}
+\label{tab:prior_work}
 \resizebox{\columnwidth}{!}{%
-\begin{tabular}{@{}lccc@{}}
+\begin{tabular}{llll}
 \toprule
 Study & Models & Items & Core Finding \\
 \midrule
-tinyBenchmarks \cite{maiapolo2024tinybenchmarks} & Panel & $\sim$100/suite & 2PL anchor compression \\
-PSN-IRT \cite{zhou2026psnirt} & 12 & 41,871 & 4PL ceiling \& saturation \\
+tinyBenchmarks \cite{polo2024tinybenchmarks} & Panel & $\sim$100/suite & 2PL anchor compression \\
+PSN-IRT \cite{zhou2026lost} & 12 & 41,871 & 4PL ceiling \& saturation \\
 Land \& Bikel \cite{land2026auditing} & 114 & 20,986 & 874 flagged (81\% prec.) \\
 \bottomrule
 \end{tabular}%
@@ -73,196 +69,125 @@ Land \& Bikel \cite{land2026auditing} & 114 & 20,986 & 874 flagged (81\% prec.) 
 \end{table}
 
 \section{Methodology and Theoretical Analysis}
-
-Let $Y \in \{0, 1\}^{M \times N}$ denote a binary response matrix where $Y_{mj} = 1$ means model $m \in \{1, \dots, M\}$ solved item $j \in \{1, \dots, N\}$.
+Let $Y \in \{0,1\}^{M \times N}$ denote a binary response matrix where $Y_{mj} = 1$ means model $m \in \{1,\dots,M\}$ solved item $j \in \{1,\dots,N\}$.
 
 \subsection{4PL Model, Scale Anchoring, and MAP Priors}
-
-Each model carries a scalar latent ability $\theta_m \in \mathbb{R}$. Each item $j$ has four parameters: discrimination $a_j > 0$, difficulty $b_j \in \mathbb{R}$, guessing floor $c_j \in [0, 1)$, and upper feasibility ceiling $d_j \in (c_j, 1]$. The pass probability is
+Each model carries a scalar latent ability $\theta_m \in \mathbb{R}$. Each item $j$ has four parameters: discrimination $a_j > 0$, difficulty $b_j \in \mathbb{R}$, guessing floor $c_j \in [0,1)$, and upper feasibility ceiling $d_j \in (c_j, 1]$. The pass probability is
 \begin{equation}
-    P_j(\theta_m) = c_j + (d_j - c_j)\, S_j(\theta_m),
-    \label{eq:4pl}
+\label{eq:4pl_prob}
+P_j(\theta_m) = c_j + (d_j - c_j) S_j(\theta_m),
 \end{equation}
-where $S_j(\theta_m) = \sigma\!\big(a_j(\theta_m - b_j)\big)$ and $\sigma(z) = (1 + e^{-z})^{-1}$.
+where $S_j(\theta_m) = \sigma(a_j(\theta_m - b_j))$ and $\sigma(z) = (1 + e^{-z})^{-1}$.
 
-Unconstrained IRT likelihoods remain invariant under joint location-scale shifts of $\theta$ and $b$. Shifting every $\theta_m$ and $b_j$ by a constant leaves \eqref{eq:4pl} identical, and rescaling both gets absorbed into $a_j$. Adopting the method-of-moments anchor from Land and Bikel \cite{land2026auditing}, the base unregularized objective minimizes
+Unconstrained IRT likelihoods remain invariant under joint location-scale shifts of $\theta$ and $b$. Shifting every $\theta_m$ and $b_j$ by a constant leaves \eqref{eq:4pl_prob} identical, and rescaling both gets absorbed into $a_j$. Adopting the method-of-moments anchor from Land and Bikel \cite{land2026auditing}, the base unregularized objective minimizes
 \begin{align}
-    \mathcal{L}(\theta, \Psi) = &-\sum_{m=1}^{M}\sum_{j=1}^{N} \Big[ Y_{mj}\ln P_j(\theta_m) \nonumber \\
-    &+ (1 - Y_{mj})\ln\!\big(1 - P_j(\theta_m)\big) \Big] \nonumber \\
-    &+ \lambda \Big(\bar{\theta}^2 + (\hat{\sigma}_\theta - 1)^2\Big),
-    \label{eq:objective}
+\label{eq:objective}
+\mathcal{L}(\theta, \Psi) &= -\sum_{m=1}^{M}\sum_{j=1}^{N}\Big[Y_{mj}\ln P_j(\theta_m) + (1 - Y_{mj})\ln(1 - P_j(\theta_m))\Big] \nonumber\\
+&\quad + \lambda\Big(\bar{\theta}^2 + (\hat{\sigma}_{\theta} - 1)^2\Big),
 \end{align}
-with $\Psi = \{(a_j, b_j, c_j, d_j)\}_{j=1}^{N}$, sample mean $\bar{\theta}$, sample standard deviation $\hat{\sigma}_\theta$, and $\lambda = 10$. Box bounds $a_j \in [1/15, 15]$, $b_j \in [-2, 2]$, and $0 \le c_j < d_j \le 1$ prevent boundary blow-up \cite{land2026auditing}.
+with $\Psi = \{(a_j, b_j, c_j, d_j)\}_{j=1}^{N}$, sample mean $\bar{\theta}$, sample standard deviation $\hat{\sigma}_{\theta}$, and $\lambda = 10$. Box bounds $a_j \in [1/15, 15]$, $b_j \in [-2, 2]$, and $0 \le c_j < d_j \le 1$ prevent boundary blow-up \cite{land2026auditing}.
 
 When $M$ is modest, unregularized maximum likelihood overfits item slopes and asymptotes. To control this variance without tuning dataset-specific weights, our regularized estimator minimizes the MAP objective
 \begin{align}
-    \mathcal{L}_{\mathrm{MAP}}(\theta, \Psi) = \mathcal{L}(\theta, \Psi) &+ \sum_{j=1}^{N} \bigg[ \frac{(\ln a_j)^2}{2\sigma_a^2} - (\alpha_d - 1)\ln d_j \nonumber \\
-    &- (\alpha_c - 1)\ln c_j - (\beta_c - 1)\ln(1 - c_j) \bigg].
-    \label{eq:map_objective}
+\label{eq:map_objective}
+\mathcal{L}_{\mathrm{MAP}}(\theta, \Psi) &= \mathcal{L}(\theta, \Psi) + \sum_{j=1}^{N}\Bigg[\frac{(\ln a_j)^2}{2\sigma_a^2} - (\alpha_d - 1)\ln d_j \nonumber\\
+&\quad - (\alpha_c - 1)\ln c_j - (\beta_c - 1)\ln(1 - c_j)\Bigg].
 \end{align}
-We fix textbook weakly informative priors across all experiments: a log-normal prior $\ln a_j \sim \mathcal{N}(0, \sigma_a^2)$ with $\sigma_a = 0.6$ (discouraging extreme $\hat{a}_j$ spikes while supporting realistic slopes in $[0.3, 3.2]$), a $\mathrm{Beta}(\alpha_d = 8, \beta_d = 1)$ ceiling prior favoring feasible items absent strong failure evidence, and a $\mathrm{Beta}(\alpha_c = 1.5, \beta_c = 6.0)$ guessing prior. Keeping binary cross-entropy summed over $(m, j)$ and priors summed over $j$ preserves exact Bayesian scaling: priors stabilize asymptotes strongly on small panels ($M = 11$), while data evidence dominates as $M$ grows.
+We fix textbook weakly informative priors across all runs: a log-normal prior $\ln a_j \sim \mathcal{N}(0, \sigma_a^2)$ with $\sigma_a = 0.6$ (limiting extreme $\hat{a}_j$ spikes while allowing slopes in $[0.3, 3.2]$), a $\mathrm{Beta}(\alpha_d = 8, \beta_d = 1)$ ceiling prior favoring feasible items absent strong failure evidence, and a $\mathrm{Beta}(\alpha_c = 1.5, \beta_c = 6.0)$ guessing prior. Summing binary cross-entropy over $(m, j)$ and priors over $j$ preserves exact Bayesian scaling: priors stabilize asymptotes strongly on small panels ($M = 11$) while data evidence dominates as $M$ grows.
 
 \subsection{Fisher Information and Exact Ceiling Drift}
-
 Holding item parameters fixed, the local precision with which item $j$ resolves ability $\theta$ is given by its Fisher information:
 \begin{align}
-    I_j(\theta) &= \frac{\big[P_j'(\theta)\big]^2}{P_j(\theta)\big(1 - P_j(\theta)\big)} \nonumber \\
-    &= \frac{a_j^2 (d_j - c_j)^2 \big[S_j(\theta)(1 - S_j(\theta))\big]^2}{P_j(\theta)\big(1 - P_j(\theta)\big)}.
-    \label{eq:fisher_4pl}
+\label{eq:fisher_4pl}
+I_j(\theta) &= \frac{[P_j'(\theta)]^2}{P_j(\theta)(1 - P_j(\theta))} \nonumber\\
+&= \frac{a_j^2 (d_j - c_j)^2 [S_j(\theta)(1 - S_j(\theta))]^2}{P_j(\theta)(1 - P_j(\theta))}.
 \end{align}
-Substituting $(d_j - c_j)S_j = P_j - c_j$ and $(d_j - c_j)(1 - S_j) = d_j - P_j$ recovers the equivalent form used in PSN-IRT \cite{zhou2026psnirt}. Two analytical properties follow directly from \eqref{eq:fisher_4pl}.
+Substituting $(d_j - c_j)S_j = P_j - c_j$ and $(d_j - c_j)(1 - S_j) = d_j - P_j$ recovers the form used in PSN-IRT \cite{zhou2026lost}. Two analytical properties follow directly from \eqref{eq:fisher_4pl}.
 
 \begin{proposition}[Tight Attenuation Bound]
+\label{prop:attenuation}
 For any item satisfying $0 \le c_j < d_j \le 1$ and $a_j > 0$, 4PL Fisher information obeys, for all $\theta \in \mathbb{R}$,
 \begin{equation}
-    I_j(\theta) \le \frac{a_j^2 (d_j - c_j)^2}{4\, d_j (1 - c_j)} \le \frac{a_j^2 (d_j - c_j)}{4}.
-    \label{eq:fisher_bound}
+\label{eq:attenuation_bound}
+I_j(\theta) \le \frac{a_j^2(d_j - c_j)^2}{4\,d_j(1 - c_j)} \le \frac{a_j^2(d_j - c_j)}{4}.
 \end{equation}
 \end{proposition}
 
 \begin{proof}
 Write $P_j(\theta) = c_j(1 - S_j(\theta)) + d_j S_j(\theta) \ge d_j S_j(\theta)$ since $c_j \ge 0$. Similarly, $1 - P_j(\theta) = (1 - c_j)(1 - S_j(\theta)) + (1 - d_j)S_j(\theta) \ge (1 - c_j)(1 - S_j(\theta))$ because $1 - d_j \ge 0$. Multiplying these nonnegative inequalities gives
-\begin{equation*}
-    P_j(\theta)\big(1 - P_j(\theta)\big) \ge d_j (1 - c_j) S_j(\theta)\big(1 - S_j(\theta)\big).
-\end{equation*}
-Placing this lower bound into the denominator of \eqref{eq:fisher_4pl} and applying $S_j(\theta)(1 - S_j(\theta)) \le 1/4$ yields the first inequality in \eqref{eq:fisher_bound}. Since $d_j(1 - c_j) - (d_j - c_j) = c_j(1 - d_j) \ge 0$, the second inequality follows immediately.
+\[
+P_j(\theta)(1 - P_j(\theta)) \ge d_j(1 - c_j) S_j(\theta)(1 - S_j(\theta)).
+\]
+Placing this lower bound into the denominator of \eqref{eq:fisher_4pl} and applying $S_j(\theta)(1 - S_j(\theta)) \le 1/4$ yields the first inequality in \eqref{eq:attenuation_bound}. Since $d_j(1 - c_j) - (d_j - c_j) = c_j(1 - d_j) \ge 0$, the second inequality follows immediately.
 \end{proof}
 
-Both bounds achieve equality in the clean 2PL limit ($c_j = 0, d_j = 1$), recovering peak information $a_j^2 / 4$. For open-ended tasks where random guessing is negligible ($c_j = 0$), the exact peak and optimal ability location solve in closed form.
+Both bounds achieve equality in the clean 2PL limit ($c_j = 0, d_j = 1$), recovering peak information $a_j^2/4$. For open-ended tasks where random guessing is negligible ($c_j = 0$), the exact peak and optimal ability location solve in closed form.
 
 \begin{proposition}[Exact Peak Information and Drift for $c_j = 0$]
+\label{prop:peak_drift}
 When $c_j = 0$ and $d_j \in (0, 1]$, Fisher information $I_j(\theta)$ reaches its unique global maximum at
 \begin{equation}
-    S^\star(d_j) = \frac{3 - \sqrt{9 - 8 d_j}}{4 d_j}, \qquad \theta^\star = b_j + \frac{1}{a_j}\ln\!\left(\frac{S^\star(d_j)}{1 - S^\star(d_j)}\right),
-    \label{eq:exact_peak}
+\label{eq:s_star}
+S^*(d_j) = \frac{3 - \sqrt{9 - 8d_j}}{4d_j},
 \end{equation}
-with exact maximum value
-\begin{equation}
-    I_{\max}(d_j) = a_j^2 d_j \, \frac{S^\star(d_j)\big(1 - S^\star(d_j)\big)^2}{1 - d_j S^\star(d_j)}.
-    \label{eq:exact_max}
-\end{equation}
+with optimal ability location and peak information
+\begin{align}
+\label{eq:theta_imax}
+\theta^* &= b_j + \frac{1}{a_j}\ln\!\left(\frac{S^*(d_j)}{1 - S^*(d_j)}\right), \\
+I_{\max}(d_j) &= a_j^2 d_j \frac{S^*(d_j)(1 - S^*(d_j))^2}{1 - d_j S^*(d_j)}. \nonumber
+\end{align}
 \end{proposition}
 
 \begin{proof}
-Setting $c_j = 0$ in \eqref{eq:fisher_4pl} yields $I_j(\theta) = a_j^2 d_j\, g(S)$, where $g(S) = S(1 - S)^2 / (1 - d_j S)$. Differentiating with respect to $S \in (0, 1)$ gives
-\begin{equation*}
-    g'(S) = \frac{(1 - S)\big(2 d_j S^2 - 3 S + 1\big)}{(1 - d_j S)^2}.
-\end{equation*}
-Because $1 - S > 0$, interior stationary points satisfy $2 d_j S^2 - 3 S + 1 = 0$. The positive root $(3 + \sqrt{9 - 8 d_j})/(4 d_j)$ lies strictly above $1$ for all $d_j \in (0, 1]$, leaving \eqref{eq:exact_peak} as the unique maximizer in $(0, 1)$. Evaluating $a_j^2 d_j g(S^\star)$ yields \eqref{eq:exact_max}.
+Setting $c_j = 0$ in \eqref{eq:fisher_4pl} yields $I_j(\theta) = a_j^2 d_j g(S)$, where $g(S) = S(1 - S)^2/(1 - d_j S)$. Differentiating with respect to $S \in (0,1)$ gives
+\[
+g'(S) = \frac{(1 - S)(2d_j S^2 - 3S + 1)}{(1 - d_j S)^2}.
+\]
+Because $1 - S > 0$, interior stationary points satisfy $2d_j S^2 - 3S + 1 = 0$. The positive root $(3 + \sqrt{9 - 8d_j})/(4d_j)$ lies strictly above $1$ for all $d_j \in (0, 1]$, leaving \eqref{eq:s_star} as the unique maximizer in $(0,1)$. Evaluating $a_j^2 d_j g(S^*)$ yields \eqref{eq:theta_imax}.
 \end{proof}
 
-Numerical checks confirm both propositions cleanly. Across $10{,}000$ random $(a, b, c, d, \theta)$ tuples, the tight bound in \eqref{eq:fisher_bound} holds with zero violations (maximum gap $-4.306 \times 10^{-8}$, maximum ratio $0.938131$), as does the looser linear bound (maximum gap $-7.799 \times 10^{-6}$, maximum ratio $0.954565$). Across $200$ ceiling values $d \in [0.05, 1.0]$, Proposition~2 matches bounded scalar maximization (\texttt{scipy.optimize.minimize\_scalar}) to maximum absolute error $|S_{\mathrm{num}} - S^\star| = 7.498 \times 10^{-9}$ and maximum relative $I_{\max}$ error $6.953 \times 10^{-16}$.
+Numerical checks confirm both propositions cleanly. Across $10{,}000$ random $(a, b, c, d, \theta)$ tuples, the tight bound in \eqref{eq:attenuation_bound} holds with zero violations (maximum gap $-4.306 \times 10^{-8}$, maximum ratio $0.938131$), as does the looser linear bound (maximum gap $-7.799 \times 10^{-6}$, maximum ratio $0.954565$). Across $200$ ceiling values $d \in [0.05, 1.0]$, Proposition~\ref{prop:peak_drift} matches bounded scalar maximization (\texttt{scipy.optimize.minimize\_scalar}) to maximum absolute error $|S_{\mathrm{num}} - S^*| = 7.498 \times 10^{-9}$ and maximum relative $I_{\max}$ error $6.953 \times 10^{-16}$.
+
+Table~\ref{tab:ceiling_drift} illustrates two compounding penalties when $d_j < 1$. Peak precision decays faster than $d_j$ itself: a $20\%$ ceiling drop ($d_j = 0.80$) strips $31.8\%$ of peak Fisher information, and at $d_j = 0.50$ (where $I_{\max}/a_j^2 = \varphi^{-5}$ with the golden ratio $\varphi$), $63.9\%$ vanishes. At the same time, $S^*(d_j)$ falls below $0.5$, shifting $\theta^*$ downward below $b_j$. High-ability frontier models then fall onto the flat right tail where outcome variance $d_j(1 - d_j)$ persists while slope $P_j'(\theta)$ approaches zero.
 
 \begin{table}[t]
 \centering
-\caption{Exact peak Fisher information retention and downward ability drift for $c_j = 0$ (Proposition~2).}
-\label{tab:exact_attenuation}
-\footnotesize
-\setlength{\tabcolsep}{3.5pt}
+\caption{Exact peak Fisher information retention and downward ability drift for $c_j = 0$ (Proposition~\ref{prop:peak_drift}).}
+\label{tab:ceiling_drift}
 \resizebox{\columnwidth}{!}{%
-\begin{tabular}{@{}ccccc@{}}
+\begin{tabular}{ccccc}
 \toprule
-Ceiling $d_j$ & $S^\star(d_j)$ & Peak $I_{\max} / a_j^2$ & Retained (\%) & Shift $a_j(\theta^\star - b_j)$ \\
+Ceiling $d_j$ & $S^*(d_j)$ & Peak $I_{\max}/a_j^2$ & Retained (\%) & Shift $a_j(\theta^* - b_j)$ \\
 \midrule
-1.00 & 0.5000 & 0.2500 & 100.0\% & $0.000$ \\
-0.90 & 0.4607 & 0.2060 & 82.4\% & $-0.158$ \\
-0.80 & 0.4336 & 0.1704 & 68.2\% & $-0.267$ \\
-0.70 & 0.4129 & 0.1401 & 56.1\% & $-0.352$ \\
-0.50 & 0.3820 & 0.0902 & 36.1\% & $-0.481$ \\
+1.00 & 0.5000 & 0.2500 & 100.0\% & 0.000 \\
+0.90 & 0.4607 & 0.2060 & 82.4\% & -0.158 \\
+0.80 & 0.4336 & 0.1704 & 68.2\% & -0.267 \\
+0.70 & 0.4129 & 0.1401 & 56.1\% & -0.352 \\
+0.50 & 0.3820 & 0.0902 & 36.1\% & -0.481 \\
 \bottomrule
 \end{tabular}%
 }
 \end{table}
 
-Table~\ref{tab:exact_attenuation} and Figures~\ref{fig:info_curves}--\ref{fig:retention_curves} expose two compounding penalties when $d_j < 1$. Peak precision decays faster than $d_j$ itself: a $20\%$ ceiling drop ($d_j = 0.80$) strips $31.8\%$ of peak Fisher information, and at $d_j = 0.50$ (where $I_{\max}/a_j^2 = \varphi^{-5}$, with $\varphi$ the golden ratio), $63.9\%$ vanishes. At the same time, $S^\star(d_j)$ falls below $0.5$, shifting $\theta^\star$ downward below $b_j$. High-ability frontier models then fall onto the flat right tail where outcome variance $d_j(1 - d_j)$ persists while slope $P_j'(\theta)$ approaches zero.
-
-\begin{figure}[t]
-\centering
-\begin{tikzpicture}
-\begin{axis}[
-    width=\columnwidth,
-    height=4.8cm,
-    xlabel={Relative Ability $\theta - b_j$ (with $a_j = 1.5, c_j = 0$)},
-    ylabel={Fisher Information $I_j(\theta)$},
-    xmin=-3.2, xmax=3.2,
-    ymin=0, ymax=0.62,
-    grid=both,
-    grid style={line width=.1pt, draw=gray!25},
-    legend pos=north east,
-    legend style={font=\scriptsize, draw=none, fill=white, fill opacity=0.85},
-    tick label style={font=\scriptsize},
-    label style={font=\footnotesize},
-    domain=-3.2:3.2,
-    samples=100,
-    declare function={
-        sig(\x) = 1 / (1 + exp(-1.5 * \x));
-        info(\x,\d) = (2.25 * \d * sig(\x) * (1 - sig(\x))^2) / (1 - \d * sig(\x));
-    }
-]
-\addplot[thick, black] {info(x, 1.0)};
-\addlegendentry{$d_j = 1.0$ (2PL)}
-\addplot[thick, blue, dashed] {info(x, 0.9)};
-\addlegendentry{$d_j = 0.9$}
-\addplot[thick, teal, dashdotted] {info(x, 0.8)};
-\addlegendentry{$d_j = 0.8$}
-\addplot[thick, orange, densely dotted] {info(x, 0.7)};
-\addlegendentry{$d_j = 0.7$}
-\addplot[thick, red] {info(x, 0.5)};
-\addlegendentry{$d_j = 0.5$}
-\end{axis}
-\end{tikzpicture}
-\caption{Exact 4PL Fisher information curves ($a_j = 1.5, c_j = 0$). Lowering $d_j$ compresses peak precision and pulls sensitivity leftward away from high-ability models.}
-\label{fig:info_curves}
-\end{figure}
-
-\begin{figure}[t]
-\centering
-\begin{tikzpicture}
-\begin{axis}[
-    width=\columnwidth,
-    height=4.6cm,
-    xlabel={Upper Feasibility Ceiling $d_j$},
-    ylabel={Retained Peak Info ($I_{\max} / (a_j^2 / 4)$)},
-    xmin=0.3, xmax=1.0,
-    ymin=0, ymax=1.05,
-    grid=both,
-    grid style={line width=.1pt, draw=gray!25},
-    legend pos=north west,
-    legend style={font=\scriptsize, draw=none, fill=white, fill opacity=0.85},
-    tick label style={font=\scriptsize},
-    label style={font=\footnotesize},
-    domain=0.3:1.0,
-    samples=80,
-    declare function={
-        sstar(\d) = (3 - sqrt(9 - 8 * \d)) / (4 * \d);
-        exactret(\d) = 4 * \d * sstar(\d) * (1 - sstar(\d))^2 / (1 - \d * sstar(\d));
-        mcqbound(\d) = (\d - 0.25)^2 / (\d * 0.75);
-    }
-]
-\addplot[thick, black, dashed] {x};
-\addlegendentry{Prop.~1 Bound ($c_j = 0$)}
-\addplot[thick, blue] {exactret(x)};
-\addlegendentry{Exact Peak ($c_j = 0$)}
-\addplot[thick, red, dashdotted] {mcqbound(x)};
-\addlegendentry{Prop.~1 Bound ($c_j = 0.25$)}
-\end{axis}
-\end{tikzpicture}
-\caption{Normalized peak information retention as ceiling $d_j$ degrades. Guessing ($c_j = 0.25$, four-choice MCQ) compounds ceiling attenuation sharply.}
-\label{fig:retention_curves}
-\end{figure}
-
 \subsection{Ceiling-Filtered Submodular Selection}
-
 Given a target budget $K \ll N$, we form a filtered candidate pool
 \begin{equation}
-    \mathcal{V}_{\mathrm{clean}} = \big\{ j \in \{1, \dots, N\} : \hat{a}_j \ge a_{\min} \;\text{and}\; \hat{d}_j \ge d_{\min} \big\}.
+\label{eq:v_clean}
+\mathcal{V}_{\mathrm{clean}} = \{j \in \{1,\dots,N\} : \hat{a}_j \ge a_{\min} \text{ and } \hat{d}_j \ge d_{\min}\}.
 \end{equation}
 Across an ability interval discretized into $G$ grid points $\{\theta_g\}_{g=1}^{G}$ with nonnegative weights $w_g$, we score any candidate subset $S \subseteq \mathcal{V}_{\mathrm{clean}}$ via
 \begin{equation}
-    \tilde{F}(S) = \sum_{g=1}^{G} w_g \ln\!\left(1 + \frac{1}{\epsilon}\sum_{j \in S} I_j(\theta_g)\right), \qquad \epsilon > 0.
-    \label{eq:submodular_obj}
+\label{eq:submodular_obj}
+\tilde{F}(S) = \sum_{g=1}^{G} w_g \ln\!\left(1 + \frac{1}{\epsilon}\sum_{j \in S} I_j(\theta_g)\right), \qquad \epsilon > 0.
 \end{equation}
-By construction, $\tilde{F}(\emptyset) = 0$. Since $I_j(\theta_g) \ge 0$ and $x \mapsto \ln(1 + x / \epsilon)$ is nondecreasing and concave on $[0, \infty)$, marginal gains remain nonnegative and diminish as $S$ expands. Positive weighted sums preserve monotonicity and submodularity, so greedy maximization (Algorithm~\ref{alg:greedy_4pl}) guarantees at least $(1 - 1/e)\,\mathrm{OPT}$ \cite{nemhauser1978analysis} in $O(K N G)$ operations. If $|\mathcal{V}_{\mathrm{clean}}| < K$, the selector falls back to remaining items outside $\mathcal{V}_{\mathrm{clean}}$ to meet budget $K$.
+By construction, $\tilde{F}(\emptyset) = 0$. Since $I_j(\theta_g) \ge 0$ and $x \mapsto \ln(1 + x/\epsilon)$ is nondecreasing and concave on $[0, \infty)$, marginal gains remain nonnegative and diminish as $S$ expands. Positive weighted sums preserve monotonicity and submodularity, so greedy maximization (Algorithm~\ref{alg:greedy_4pl}) guarantees at least $(1 - 1/e)\,\mathrm{OPT}$ \cite{nemhauser1978analysis} in $O(KNG)$ operations. If $|\mathcal{V}_{\mathrm{clean}}| < K$, the selector falls back to remaining items outside $\mathcal{V}_{\mathrm{clean}}$ to meet budget $K$.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.80\columnwidth]{figures/fig_budget_curve_reg.pdf}
+\caption{Held-out Kendall $\tau$ across subsample budgets $K \in \{25, 50, 100, 200, 500\}$ at $\eta = 10\%$ synthetic corruption (mean $\pm 1$ std over $10$ seeds).}
+\label{fig:peak_retention}
+\end{figure}
 
 \begin{algorithm}[t]
 \caption{Noise-Aware 4PL Greedy Subsampling}
@@ -270,188 +195,162 @@ By construction, $\tilde{F}(\emptyset) = 0$. Since $I_j(\theta_g) \ge 0$ and $x 
 \begin{algorithmic}[1]
 \Require Matrix $Y$, budget $K$, $(a_{\min}, d_{\min})$, grid $\{(\theta_g, w_g)\}_{g=1}^{G}$, $\epsilon > 0$
 \State Estimate $(\hat{\theta}, \hat{\Psi})$ via \eqref{eq:objective} (Unreg) or \eqref{eq:map_objective} (MAP-Reg)
-\State $\mathcal{V}_{\mathrm{clean}} \gets \{ j : \hat{a}_j \ge a_{\min} \text{ and } \hat{d}_j \ge d_{\min} \}$
+\State $\mathcal{V}_{\mathrm{clean}} \leftarrow \{j : \hat{a}_j \ge a_{\min} \text{ and } \hat{d}_j \ge d_{\min}\}$
 \State Precompute $I_j(\theta_g)$ via \eqref{eq:fisher_4pl} for $j \in \mathcal{V}_{\mathrm{clean}}$,
 \Statex \hspace{1.2em} $g \in \{1,\dots,G\}$
-\State Set $S \gets \emptyset$ and $T_g \gets 0$ for all $g$
+\State Set $S \leftarrow \emptyset$ and $T_g \leftarrow 0$ for all $g$
 \For{$t = 1$ to $K$}
-    \State $j^\star \gets \arg\max_{j \in \mathcal{V}_{\mathrm{clean}} \setminus S} \Delta_j$, where
-    \Statex \hspace{1.2em} $\Delta_j = \sum_{g=1}^{G} w_g \ln\!\left(\frac{\epsilon + T_g + I_j(\theta_g)}{\epsilon + T_g}\right)$
-    \State $S \gets S \cup \{j^\star\}$
-    \State $T_g \gets T_g + I_{j^\star}(\theta_g)$ for all $g$
+  \State $j^* \leftarrow \arg\max_{j \in \mathcal{V}_{\mathrm{clean}} \setminus S} \Delta_j$, where
+  \Statex \hspace{1.2em} $\Delta_j = \sum_{g=1}^{G} w_g \ln\!\left(\frac{\epsilon + T_g + I_j(\theta_g)}{\epsilon + T_g}\right)$
+  \State $S \leftarrow S \cup \{j^*\}$
+  \State $T_g \leftarrow T_g + I_{j^*}(\theta_g)$ for all $g$
 \EndFor
 \State \Return $S$
 \end{algorithmic}
 \end{algorithm}
 
 \section{Experimental Setup}
-
 All experiments ran deterministically on CPU (Python 3.12, PyTorch 2.15, SciPy 1.18) with strict model-level train/test splits so item calibration never leaks into held-out scoring.
 
 \paragraph{Experiment A (Synthetic Noise-Injection Sweep).}
-Across $10$ fixed seeds (\texttt{seed = 0..9}), we generate $N = 1{,}000$ items with $a_j \sim U(0.5, 2.5)$, $b_j \sim U(-2, 2)$, and $c_j \sim U(0.0, 0.25)$, evaluated against $M_{\text{cal}} = 50$ calibration models and $M_{\text{test}} = 30$ held-out test models drawn independently from $\mathcal{N}(0, 1)$ and standardized per split. At each corruption rate $\eta \in \{0\%, 5\%, 10\%, 20\%\}$, we corrupt $\eta N$ items via a dual-mode mechanism: half receive capped feasibility ceilings $d_j \sim U(0.20, 0.60)$, and half undergo random label flips with probability $p_{\text{flip}, j} \sim U(0.40, 0.85)$.
+Across $10$ fixed seeds ($\mathrm{seed} = 0\dots 9$), we generate $N = 1{,}000$ items with $a_j \sim U(0.5, 2.5)$, $b_j \sim U(-2, 2)$, and $c_j \sim U(0.0, 0.25)$, evaluated against $M_{\mathrm{cal}} = 50$ calibration models and $M_{\mathrm{test}} = 30$ held-out test models drawn independently from $\mathcal{N}(0,1)$ and standardized per split. At each corruption rate $\eta \in \{0\%, 5\%, 10\%, 20\%\}$, we corrupt $\eta N$ items via a dual-mode mechanism: half receive capped feasibility ceilings $d_j \sim U(0.20, 0.60)$ and half undergo random label flips with probability $p_{\mathrm{flip},j} \sim U(0.40, 0.85)$.
 
-We compare five selectors across budgets $K \in \{25, 50, 100, 200, 500\}$ on a $25$-point uniform grid over $[-2.0, 2.5]$ with $\epsilon = 0.1$: (1) \textbf{Uniform Random} (averaged over $20$ draws per seed), (2) \textbf{Stratified Difficulty} (balanced across calibration pass-rate deciles), (3) \textbf{2PL-Fisher} (unfiltered 2PL greedy selection), (4) \textbf{4PL-Fisher (Unreg)} (Algorithm~\ref{alg:greedy_4pl} using \eqref{eq:objective}, $a_{\min} = 0.5$, $d_{\min} = 0.85$), and (5) \textbf{4PL-Fisher (MAP-Reg)} (Algorithm~\ref{alg:greedy_4pl} using \eqref{eq:map_objective}, same thresholds). Held-out abilities $\hat{\theta}_S$ are estimated via vectorized golden-section MAP with a standard normal prior and judged against true $\theta_{\text{test}}$ using Kendall $\tau$, Spearman $\rho$, and RMSE.
+We compare five selectors across budgets $K \in \{25, 50, 100, 200, 500\}$ on a $25$-point uniform grid over $[-2.0, 2.5]$ with $\epsilon = 0.1$: (1) Uniform Random (averaged over $20$ draws per seed), (2) Stratified Difficulty (balanced across calibration pass-rate deciles), (3) 2PL-Fisher (unfiltered 2PL greedy selection), (4) 4PL-Fisher (Unreg) (Algorithm~\ref{alg:greedy_4pl} using \eqref{eq:objective}, $a_{\min} = 0.5$, $d_{\min} = 0.85$), and (5) 4PL-Fisher (MAP-Reg) (Algorithm~\ref{alg:greedy_4pl} using \eqref{eq:map_objective}, same thresholds). Held-out abilities $\hat{\theta}_S$ are estimated via vectorized golden-section MAP with a standard normal prior and judged against true $\theta_{\mathrm{test}}$ using Kendall $\tau$, Spearman $\rho$, and RMSE.
 
 \paragraph{Experiment B (Ceiling Threshold Ablation).}
-At $\eta = 10\%$ and $K = 100$ across all $10$ seeds, we sweep $d_{\min} \in \{0.00 \text{ (unfiltered)}, 0.70, 0.80, 0.85, 0.90, 0.95\}$ for both \texttt{Unreg} and \texttt{MAP-Reg}, tracking $|\mathcal{V}_{\text{clean}}|$, corruption flagging precision and recall, Kendall $\tau$, and RMSE.
+At $\eta = 10\%$ and $K = 100$ across all $10$ seeds, we sweep $d_{\min} \in \{0.00\text{ (unfiltered)}, 0.70, 0.80, 0.85, 0.90, 0.95\}$ for both Unreg and MAP-Reg, tracking $|\mathcal{V}_{\mathrm{clean}}|$, corruption flagging precision and recall, Kendall $\tau$, and RMSE.
 
 \paragraph{Experiment C (Public PSN-IRT Matrix).}
-We run leave-one-model-out (LOMO) evaluation on a $5{,}000$-item pool sampled from the open PSN-IRT response matrix (\texttt{data/combine.csv}, $12$ LLMs) \cite{zhou2026psnirt} at budgets $K \in \{50, 100, 200\}$. In each fold, item parameters are fitted strictly on the $11$ training models and evaluated on the held-out model against its full-pool reference score.
+We run leave-one-model-out (LOMO) evaluation on a $5{,}000$-item pool sampled from the open PSN-IRT response matrix (\texttt{data/combine.csv}, $12$ LLMs) \cite{zhou2026lost} at budgets $K \in \{50, 100, 200\}$. In each fold, item parameters are fitted strictly on the $11$ training models and evaluated on the held-out model against its full-pool reference score.
 
 \section{Empirical Results and Analysis}
 
 \subsection{Synthetic Recovery: MAP Priors Win Both Ranking and Calibration}
+Tables~\ref{tab:synth_kendall}--\ref{tab:synth_k100} and Figures~\ref{fig:peak_retention}--\ref{fig:audit_scatter} summarize held-out synthetic performance across all five methods.
 
-Tables~\ref{tab:synthetic_tau_reg}--\ref{tab:k100_detail_reg} and Figures~\ref{fig:budget_curve_reg}--\ref{fig:noise_comparison_reg} summarize held-out synthetic performance across all five methods.
+Without regularization, 4PL-Fisher shows a sharp split between ranking and calibration. It cuts ability RMSE well below 2PL-Fisher ($0.334\text{--}0.362$ versus $0.398\text{--}0.554$ at $K = 100$) because modeling $(c_j, d_j)$ removes systematic scale compression. On Kendall $\tau$, however, unregularized 4PL trails 2PL-Fisher across most $(\eta, K)$ settings ($0.878$ versus $0.887$ at $\eta = 10\%, K = 100$). Inspecting fitted parameters pinpoints the cause: pooled across all $10 \times 1{,}000$ items at $\eta = 10\%$, unregularized 4PL reaches $p_{95}(\hat{a}_j) = 7.988$ with $\max \hat{a}_j = 12.544$ (per-seed mean $p_{95} = 7.960$, $\max = 11.314$). Because $I_j(\theta)$ scales quadratically in $\hat{a}_j$, overfit slopes capture disproportionate greedy weight and inject noise into held-out rankings.
 
-\begin{table*}[t]
-\centering
-\caption{Held-out Kendall $\tau$ (mean $\pm$ std across 10 seeds) on synthetic benchmarks ($M_{\text{cal}}=50$, $M_{\text{test}}=30$, $N=1000$).}
-\label{tab:synthetic_tau_reg}
-\begin{tabular}{llccccc}
-\toprule
-$\eta$ & $K$ & Uniform Random & Stratified Diff. & 2PL-Fisher & 4PL-Fisher (Unreg) & 4PL-Fisher (MAP-Reg) \\
-\midrule
-0\% & 25 & 0.740 $\pm$ 0.015 & 0.728 $\pm$ 0.052 & 0.803 $\pm$ 0.023 & 0.751 $\pm$ 0.044 & \textbf{0.820 $\pm$ 0.038} \\
- & 50 & 0.818 $\pm$ 0.015 & 0.811 $\pm$ 0.050 & 0.859 $\pm$ 0.016 & 0.812 $\pm$ 0.034 & \textbf{0.865 $\pm$ 0.026} \\
- & 100 & 0.869 $\pm$ 0.009 & 0.878 $\pm$ 0.020 & 0.892 $\pm$ 0.023 & 0.874 $\pm$ 0.026 & \textbf{0.898 $\pm$ 0.020} \\
- & 200 & 0.907 $\pm$ 0.007 & 0.919 $\pm$ 0.028 & 0.918 $\pm$ 0.015 & 0.918 $\pm$ 0.021 & \textbf{0.933 $\pm$ 0.014} \\
- & 500 & 0.940 $\pm$ 0.010 & 0.937 $\pm$ 0.015 & 0.945 $\pm$ 0.008 & 0.940 $\pm$ 0.015 & \textbf{0.953 $\pm$ 0.014} \\
-\midrule
-5\% & 25 & 0.743 $\pm$ 0.016 & 0.733 $\pm$ 0.053 & 0.781 $\pm$ 0.036 & 0.776 $\pm$ 0.065 & \textbf{0.809 $\pm$ 0.027} \\
- & 50 & 0.812 $\pm$ 0.013 & 0.816 $\pm$ 0.029 & 0.843 $\pm$ 0.026 & 0.824 $\pm$ 0.046 & \textbf{0.861 $\pm$ 0.024} \\
- & 100 & 0.870 $\pm$ 0.011 & 0.881 $\pm$ 0.026 & 0.891 $\pm$ 0.019 & 0.882 $\pm$ 0.027 & \textbf{0.909 $\pm$ 0.025} \\
- & 200 & 0.906 $\pm$ 0.009 & 0.920 $\pm$ 0.020 & 0.926 $\pm$ 0.022 & 0.924 $\pm$ 0.017 & \textbf{0.932 $\pm$ 0.021} \\
- & 500 & 0.941 $\pm$ 0.012 & 0.933 $\pm$ 0.022 & 0.950 $\pm$ 0.013 & 0.940 $\pm$ 0.021 & \textbf{0.951 $\pm$ 0.014} \\
-\midrule
-10\% & 25 & 0.726 $\pm$ 0.012 & 0.730 $\pm$ 0.068 & 0.748 $\pm$ 0.052 & 0.741 $\pm$ 0.036 & \textbf{0.796 $\pm$ 0.030} \\
- & 50 & 0.806 $\pm$ 0.009 & 0.813 $\pm$ 0.034 & 0.837 $\pm$ 0.039 & 0.817 $\pm$ 0.030 & \textbf{0.857 $\pm$ 0.033} \\
- & 100 & 0.860 $\pm$ 0.017 & 0.846 $\pm$ 0.030 & 0.887 $\pm$ 0.031 & 0.878 $\pm$ 0.048 & \textbf{0.906 $\pm$ 0.030} \\
- & 200 & 0.902 $\pm$ 0.014 & 0.902 $\pm$ 0.037 & 0.915 $\pm$ 0.028 & 0.914 $\pm$ 0.028 & \textbf{0.923 $\pm$ 0.021} \\
- & 500 & 0.937 $\pm$ 0.015 & 0.943 $\pm$ 0.008 & \textbf{0.945 $\pm$ 0.020} & 0.937 $\pm$ 0.017 & 0.944 $\pm$ 0.017 \\
-\midrule
-20\% & 25 & 0.713 $\pm$ 0.016 & 0.727 $\pm$ 0.059 & 0.769 $\pm$ 0.041 & 0.766 $\pm$ 0.060 & \textbf{0.793 $\pm$ 0.022} \\
- & 50 & 0.796 $\pm$ 0.007 & 0.801 $\pm$ 0.044 & 0.827 $\pm$ 0.020 & 0.818 $\pm$ 0.060 & \textbf{0.855 $\pm$ 0.030} \\
- & 100 & 0.858 $\pm$ 0.009 & 0.860 $\pm$ 0.027 & 0.883 $\pm$ 0.017 & 0.869 $\pm$ 0.023 & \textbf{0.905 $\pm$ 0.024} \\
- & 200 & 0.897 $\pm$ 0.013 & 0.886 $\pm$ 0.024 & 0.908 $\pm$ 0.021 & 0.914 $\pm$ 0.029 & \textbf{0.929 $\pm$ 0.022} \\
- & 500 & 0.935 $\pm$ 0.012 & 0.926 $\pm$ 0.019 & \textbf{0.946 $\pm$ 0.022} & 0.937 $\pm$ 0.021 & \textbf{0.946 $\pm$ 0.017} \\
-\bottomrule
-\end{tabular}
-\end{table*}
-
-\begin{table*}[t]
-\centering
-\caption{Detailed held-out ability recovery at budget $K=100$ across corruption levels $\eta$.}
-\label{tab:k100_detail_reg}
-\begin{tabular}{llccc}
-\toprule
-$\eta$ & Selector & Kendall $\tau$ $\uparrow$ & Spearman $\rho$ $\uparrow$ & RMSE $\downarrow$ \\
-\midrule
-0\% & Uniform Random & 0.869 $\pm$ 0.009 & 0.968 $\pm$ 0.004 & 0.378 $\pm$ 0.023 \\
- & Stratified Diff. & 0.878 $\pm$ 0.020 & 0.973 $\pm$ 0.006 & 0.361 $\pm$ 0.045 \\
- & 2PL-Fisher & 0.892 $\pm$ 0.023 & 0.976 $\pm$ 0.006 & 0.398 $\pm$ 0.040 \\
- & 4PL-Fisher (Unreg) & 0.874 $\pm$ 0.026 & 0.971 $\pm$ 0.009 & 0.334 $\pm$ 0.052 \\
- & 4PL-Fisher (MAP-Reg) & \textbf{0.898 $\pm$ 0.020} & \textbf{0.979 $\pm$ 0.008} & \textbf{0.197 $\pm$ 0.014} \\
-\midrule
-5\% & Uniform Random & 0.870 $\pm$ 0.011 & 0.968 $\pm$ 0.005 & 0.421 $\pm$ 0.028 \\
- & Stratified Diff. & 0.881 $\pm$ 0.026 & 0.972 $\pm$ 0.010 & 0.416 $\pm$ 0.047 \\
- & 2PL-Fisher & 0.891 $\pm$ 0.019 & 0.977 $\pm$ 0.006 & 0.435 $\pm$ 0.056 \\
- & 4PL-Fisher (Unreg) & 0.882 $\pm$ 0.027 & 0.974 $\pm$ 0.011 & 0.353 $\pm$ 0.054 \\
- & 4PL-Fisher (MAP-Reg) & \textbf{0.909 $\pm$ 0.025} & \textbf{0.983 $\pm$ 0.007} & \textbf{0.192 $\pm$ 0.029} \\
-\midrule
-10\% & Uniform Random & 0.860 $\pm$ 0.017 & 0.964 $\pm$ 0.007 & 0.477 $\pm$ 0.020 \\
- & Stratified Diff. & 0.846 $\pm$ 0.030 & 0.961 $\pm$ 0.012 & 0.475 $\pm$ 0.034 \\
- & 2PL-Fisher & 0.887 $\pm$ 0.031 & 0.975 $\pm$ 0.011 & 0.494 $\pm$ 0.023 \\
- & 4PL-Fisher (Unreg) & 0.878 $\pm$ 0.048 & 0.972 $\pm$ 0.019 & 0.360 $\pm$ 0.059 \\
- & 4PL-Fisher (MAP-Reg) & \textbf{0.906 $\pm$ 0.030} & \textbf{0.982 $\pm$ 0.008} & \textbf{0.224 $\pm$ 0.024} \\
-\midrule
-20\% & Uniform Random & 0.858 $\pm$ 0.009 & 0.964 $\pm$ 0.005 & 0.559 $\pm$ 0.024 \\
- & Stratified Diff. & 0.860 $\pm$ 0.027 & 0.966 $\pm$ 0.012 & 0.541 $\pm$ 0.049 \\
- & 2PL-Fisher & 0.883 $\pm$ 0.017 & 0.975 $\pm$ 0.006 & 0.554 $\pm$ 0.039 \\
- & 4PL-Fisher (Unreg) & 0.869 $\pm$ 0.023 & 0.971 $\pm$ 0.007 & 0.362 $\pm$ 0.049 \\
- & 4PL-Fisher (MAP-Reg) & \textbf{0.905 $\pm$ 0.024} & \textbf{0.981 $\pm$ 0.007} & \textbf{0.325 $\pm$ 0.038} \\
-\bottomrule
-\end{tabular}
-\end{table*}
-
-Without regularization, 4PL-Fisher exhibits a split personality. It reduces ability RMSE substantially below 2PL-Fisher ($0.334$--$0.362$ versus $0.398$--$0.554$ at $K = 100$) because modeling $(c_j, d_j)$ removes systematic scale compression. On Kendall $\tau$, however, unregularized 4PL trails 2PL-Fisher across most $(\eta, K)$ cells ($0.878$ versus $0.887$ at $\eta = 10\%, K = 100$). Inspecting fitted parameters pinpoints the cause: pooled across all $10 \times 1{,}000$ items at $\eta = 10\%$, unregularized 4PL reaches $p_{95}(\hat{a}_j) = 7.988$ with $\max \hat{a}_j = 12.544$ (per-seed mean $p_{95} = 7.960$, $\max = 11.314$). Since $I_j(\theta)$ scales quadratically in $\hat{a}_j$, overfit slopes capture disproportionate greedy weight and inject noise into held-out rankings.
-
-Adding the weakly informative MAP priors in \eqref{eq:map_objective} resolves this failure completely. Pooled $p_{95}(\hat{a}_j)$ drops from $7.988$ to $2.303$ (maximum $4.282$, per-seed mean max $3.801$), bringing fitted slopes directly back into the true data-generating range $[0.5, 2.5]$. The downstream gains appear across every metric:
+Adding the weakly informative MAP priors in \eqref{eq:map_objective} resolves this failure. Pooled $p_{95}(\hat{a}_j)$ drops from $7.988$ to $2.303$ (maximum $4.282$, per-seed mean max $3.801$), bringing fitted slopes back into the data-generating range $[0.5, 2.5]$. The resulting gains appear across both metrics:
 \begin{itemize}
-    \item \textbf{Rank Recovery (Kendall $\tau$):} \texttt{4PL-Fisher (MAP-Reg)} achieves the highest or tied-highest Kendall $\tau$ in $19$ of $20$ $(\eta, K)$ cells, trailing only at $\eta = 10\%, K = 500$ by $0.001$ ($0.944$ versus $0.945$). Gains widen sharply under tight budgets: at $K = 25$ and $\eta = 10\%$, MAP-Reg reaches $0.796 \pm 0.030$ against $0.748$ for 2PL-Fisher ($+0.048$) and $0.726$ for Uniform Random ($+0.070$).
-    \item \textbf{Ability Calibration (RMSE):} At $K = 100$, MAP-Reg cuts held-out RMSE by $50.5\%$ at $\eta = 0\%$ ($0.197$ vs.\ $0.398$), $55.9\%$ at $\eta = 5\%$ ($0.192$ vs.\ $0.435$), $54.7\%$ at $\eta = 10\%$ ($0.224$ vs.\ $0.494$), and $41.3\%$ at $\eta = 20\%$ ($0.325$ vs.\ $0.554$) relative to 2PL-Fisher, while also cutting RMSE by $37.8\%$ relative to unregularized 4PL at $\eta = 10\%$.
+\item \textbf{Rank Recovery (Kendall $\tau$):} 4PL-Fisher (MAP-Reg) achieves the highest or tied-highest Kendall $\tau$ in $19$ of $20$ $(\eta, K)$ settings, trailing only at $\eta = 10\%, K = 500$ by $0.001$ ($0.944$ versus $0.945$). Gains widen under tight budgets: at $K = 25$ and $\eta = 10\%$, MAP-Reg reaches $0.796 \pm 0.030$ against $0.748$ for 2PL-Fisher ($+0.048$) and $0.726$ for Uniform Random ($+0.070$).
+\item \textbf{Ability Calibration (RMSE):} At $K = 100$, MAP-Reg cuts held-out RMSE by $50.5\%$ at $\eta = 0\%$ ($0.197$ vs.\ $0.398$), $55.9\%$ at $\eta = 5\%$ ($0.192$ vs.\ $0.435$), $54.7\%$ at $\eta = 10\%$ ($0.224$ vs.\ $0.494$), and $41.3\%$ at $\eta = 20\%$ ($0.325$ vs.\ $0.554$) relative to 2PL-Fisher, while also cutting RMSE by $37.8\%$ relative to unregularized 4PL at $\eta = 10\%$.
 \end{itemize}
 
-\begin{figure}[t]
-\centering
-\includegraphics[width=\columnwidth]{figures/fig_budget_curve_reg.pdf}
-\caption{Held-out Kendall $\tau$ across budgets $K \in \{25, 50, 100, 200, 500\}$ at $\eta = 10\%$ synthetic corruption (mean $\pm 1$ std over 10 seeds).}
-\label{fig:budget_curve_reg}
-\end{figure}
-
-\begin{figure*}[t]
-\centering
-\includegraphics[width=0.86\textwidth]{figures/fig_noise_comparison_reg.pdf}
-\caption{Held-out recovery at budget $K = 100$ across corruption rates $\eta \in \{0\%, 5\%, 10\%, 20\%\}$. Left: Kendall $\tau$. Right: Ability RMSE. MAP-regularized 4PL improves both ordinal ranking and latent scale calibration simultaneously.}
-\label{fig:noise_comparison_reg}
-\end{figure*}
-
-\subsection{Auditing vs.\ Selection: The Ceiling Prior Trade-Off}
-
-Comparing \texttt{Unreg} and \texttt{MAP-Reg} on Experiment B reveals a sharp practical trade-off between diagnostic auditing and subset selection (Figure~\ref{fig:audit_scatter_reg} and Table~\ref{tab:ablation_compare}).
-
-\begin{figure*}[t]
-\centering
-\includegraphics[width=0.86\textwidth]{figures/fig_audit_scatter_reg.pdf}
-\caption{Fitted $(\hat{a}_j, \hat{d}_j)$ scatter at $\eta = 10\%$ synthetic corruption (Seed 0 shown; 10-seed averages reported in text). Left: Unregularized 4PL cleanly separates corrupted items below $d_{\min} = 0.85$ (10-seed mean AUROC $0.894$) but produces extreme slope spikes ($\hat{a}_j > 8$). Right: MAP priors eliminate slope spikes (10-seed $p_{95} = 2.303$) while pulling moderate ceilings upward toward $1.0$.}
-\label{fig:audit_scatter_reg}
-\end{figure*}
-
 \begin{table*}[t]
 \centering
-\caption{Ceiling threshold $d_{\min}$ ablation at $\eta = 10\%, K = 100$ (10 seeds) comparing unregularized versus MAP-regularized 4PL.}
-\label{tab:ablation_compare}
-\small
-\setlength{\tabcolsep}{4.5pt}
-\begin{tabular}{@{}lcccccccccc@{}}
+\caption{Held-out Kendall $\tau$ (mean $\pm$ std across $10$ seeds) on synthetic benchmarks ($M_{\mathrm{cal}} = 50$, $M_{\mathrm{test}} = 30$, $N = 1{,}000$).}
+\label{tab:synth_kendall}
+\begin{tabular}{cccccc}
 \toprule
- & \multicolumn{5}{c}{\textbf{4PL-Fisher (Unreg)}} & \multicolumn{5}{c}{\textbf{4PL-Fisher (MAP-Reg)}} \\
-\cmidrule(lr){2-6} \cmidrule(lr){7-11}
-$d_{\min}$ & $|\mathcal{V}_{\text{clean}}|$ & Prec. & Rec. & Kendall $\tau$ & RMSE & $|\mathcal{V}_{\text{clean}}|$ & Prec. & Rec. & Kendall $\tau$ & RMSE \\
+$\eta$ / $K$ & Uniform Random & Stratified Diff. & 2PL-Fisher & 4PL-Fisher (Unreg) & 4PL-Fisher (MAP-Reg) \\
 \midrule
-0.00 (unfilt.) & 1000.0 & -- & 0.000 & 0.857 & 0.380 & 1000.0 & -- & 0.000 & 0.906 & 0.224 \\
-0.70 & 734.1 & 0.351 & 0.925 & 0.859 & 0.380 & 982.0 & 0.729 & 0.131 & 0.906 & 0.224 \\
-0.80 & 654.5 & 0.277 & 0.951 & 0.870 & 0.363 & 981.7 & 0.729 & 0.133 & 0.906 & 0.224 \\
-0.85 & 609.8 & 0.248 & 0.959 & \textbf{0.878} & 0.360 & 981.2 & 0.715 & 0.134 & 0.906 & 0.224 \\
-0.90 & 564.9 & 0.223 & 0.962 & 0.869 & 0.360 & 979.2 & 0.658 & 0.136 & 0.906 & 0.224 \\
-0.95 & 518.2 & 0.202 & 0.964 & 0.874 & 0.360 & 972.1 & 0.506 & 0.142 & \textbf{0.906} & \textbf{0.224} \\
+0\% / 25  & $0.740 \pm 0.015$ & $0.728 \pm 0.052$ & $0.803 \pm 0.023$ & $0.751 \pm 0.044$ & $\mathbf{0.820 \pm 0.038}$ \\
+0\% / 50  & $0.818 \pm 0.015$ & $0.811 \pm 0.050$ & $0.859 \pm 0.016$ & $0.812 \pm 0.034$ & $\mathbf{0.865 \pm 0.026}$ \\
+0\% / 100 & $0.869 \pm 0.009$ & $0.878 \pm 0.020$ & $0.892 \pm 0.023$ & $0.874 \pm 0.026$ & $\mathbf{0.898 \pm 0.020}$ \\
+0\% / 200 & $0.907 \pm 0.007$ & $0.919 \pm 0.028$ & $0.918 \pm 0.015$ & $0.918 \pm 0.021$ & $\mathbf{0.933 \pm 0.014}$ \\
+0\% / 500 & $0.940 \pm 0.010$ & $0.937 \pm 0.015$ & $0.945 \pm 0.008$ & $0.940 \pm 0.015$ & $\mathbf{0.953 \pm 0.014}$ \\
+\midrule
+5\% / 25  & $0.743 \pm 0.016$ & $0.733 \pm 0.053$ & $0.781 \pm 0.036$ & $0.776 \pm 0.065$ & $\mathbf{0.809 \pm 0.027}$ \\
+5\% / 50  & $0.812 \pm 0.013$ & $0.816 \pm 0.029$ & $0.843 \pm 0.026$ & $0.824 \pm 0.046$ & $\mathbf{0.861 \pm 0.024}$ \\
+5\% / 100 & $0.870 \pm 0.011$ & $0.881 \pm 0.026$ & $0.891 \pm 0.019$ & $0.882 \pm 0.027$ & $\mathbf{0.909 \pm 0.025}$ \\
+5\% / 200 & $0.906 \pm 0.009$ & $0.920 \pm 0.020$ & $0.926 \pm 0.022$ & $0.924 \pm 0.017$ & $\mathbf{0.932 \pm 0.021}$ \\
+5\% / 500 & $0.941 \pm 0.012$ & $0.933 \pm 0.022$ & $0.950 \pm 0.013$ & $0.940 \pm 0.021$ & $\mathbf{0.951 \pm 0.014}$ \\
+\midrule
+10\% / 25  & $0.726 \pm 0.012$ & $0.730 \pm 0.068$ & $0.748 \pm 0.052$ & $0.741 \pm 0.036$ & $\mathbf{0.796 \pm 0.030}$ \\
+10\% / 50  & $0.806 \pm 0.009$ & $0.813 \pm 0.034$ & $0.837 \pm 0.039$ & $0.817 \pm 0.030$ & $\mathbf{0.857 \pm 0.033}$ \\
+10\% / 100 & $0.860 \pm 0.017$ & $0.846 \pm 0.030$ & $0.887 \pm 0.031$ & $0.878 \pm 0.048$ & $\mathbf{0.906 \pm 0.030}$ \\
+10\% / 200 & $0.902 \pm 0.014$ & $0.902 \pm 0.037$ & $0.915 \pm 0.028$ & $0.914 \pm 0.028$ & $\mathbf{0.923 \pm 0.021}$ \\
+10\% / 500 & $0.937 \pm 0.015$ & $0.943 \pm 0.008$ & $\mathbf{0.945 \pm 0.020}$ & $0.937 \pm 0.017$ & $0.944 \pm 0.017$ \\
+\midrule
+20\% / 25  & $0.713 \pm 0.016$ & $0.727 \pm 0.059$ & $0.769 \pm 0.041$ & $0.766 \pm 0.060$ & $\mathbf{0.793 \pm 0.022}$ \\
+20\% / 50  & $0.796 \pm 0.007$ & $0.801 \pm 0.044$ & $0.827 \pm 0.020$ & $0.818 \pm 0.060$ & $\mathbf{0.855 \pm 0.030}$ \\
+20\% / 100 & $0.858 \pm 0.009$ & $0.860 \pm 0.027$ & $0.883 \pm 0.017$ & $0.869 \pm 0.023$ & $\mathbf{0.905 \pm 0.024}$ \\
+20\% / 200 & $0.897 \pm 0.013$ & $0.886 \pm 0.024$ & $0.908 \pm 0.021$ & $0.914 \pm 0.029$ & $\mathbf{0.929 \pm 0.022}$ \\
+20\% / 500 & $0.935 \pm 0.012$ & $0.926 \pm 0.019$ & $\mathbf{0.946 \pm 0.022}$ & $0.937 \pm 0.021$ & $\mathbf{0.946 \pm 0.017}$ \\
 \bottomrule
 \end{tabular}
 \end{table*}
-
-Under unregularized 4PL, $1 - \hat{d}_j$ separates corrupted items with $0.8942 \pm 0.0199$ AUROC at $\eta = 10\%$, and explicit pruning at $d_{\min} = 0.85$ lifts Kendall $\tau$ from $0.857$ to $0.878$ (recall $0.959$, precision $0.248$). Aggressive pruning does carry a pool-size risk: at $\eta = 20\%$ and $K = 500$, \texttt{Unreg} hit a candidate shortfall ($|\mathcal{V}_{\text{clean}}| < 500$) in $1$ of $10$ seeds.
-
-Under MAP regularization, the $\mathrm{Beta}(8, 1)$ prior pulls mildly uncertain ceilings toward $1.0$. That shift raises flagging precision at $d_{\min} = 0.85$ from $0.248$ to $0.715$, but drops recall to $0.134$ and diagnostic AUROC to $0.6304 \pm 0.0376$, leaving $|\mathcal{V}_{\text{clean}}| = 981.2 \pm 4.1$ with $0$ shortfalls across all seeds. Notably, MAP-Reg's downstream Kendall $\tau$ ($0.906$) and RMSE ($0.224$) stay invariant across every $d_{\min}$ threshold from $0.00$ to $0.95$. Even when a corrupted item's $\hat{d}_j$ stays above $0.85$, the combination of a lowered $\hat{a}_j$ and attenuated Fisher information naturally pushes it out of the top-$K$ greedy picks without needing hard pruning.
-
-\subsection{Small-Panel Stress Test on PSN-IRT}
-
-Table~\ref{tab:psn_lomo_reg} evaluates leave-one-model-out rank recovery on the $12$-model PSN-IRT matrix ($5{,}000$-item pool). With only $M_{\text{cal}} = 11$ training models per fold, unregularized 4PL overfits asymptotes heavily, flagging $1{,}192$ items with $\hat{d}_j < 0.85$ and $209$ with $\hat{a}_j < 0.5$ ($|\mathcal{V}_{\text{clean}}| = 3{,}768$) and dropping to $\tau = 0.697$ at $K = 50$.
-
-MAP regularization stabilizes this small-$M$ regime substantially: flagged counts drop to $0$ ($\hat{d}_j < 0.85$) and $6$ ($\hat{a}_j < 0.5$), lifting $K = 50$ Kendall $\tau$ from $0.697$ to $0.939$ (beating 2PL-Fisher's $0.818$ and Stratified Difficulty's $0.879$) and tying 2PL-Fisher at $K = 200$ ($0.939$). At $K = 100$, MAP-Reg dips to $0.788$ while 2PL-Fisher reaches $0.970$. Because $12$ models form only $\binom{12}{2} = 66$ pairs, each single-pair inversion shifts Kendall $\tau$ by $0.030$, making $M = 12$ comparisons inherently high-variance across individual budget slices.
 
 \begin{table}[t]
 \centering
-\caption{PSN-IRT 12-model leave-one-model-out Kendall $\tau$ (5,000-item pool; $|\mathcal{V}_{\text{clean}}|$: Unreg $= 3{,}768$, MAP-Reg $= 4{,}994$).}
-\label{tab:psn_lomo_reg}
-\footnotesize
-\setlength{\tabcolsep}{3pt}
+\caption{Detailed held-out ability recovery at budget $K = 100$ across corruption levels $\eta$.}
+\label{tab:synth_k100}
 \resizebox{\columnwidth}{!}{%
-\begin{tabular}{@{}lccccc@{}}
+\begin{tabular}{llccc}
+\toprule
+$\eta$ & Selector & Kendall $\tau\uparrow$ & Spearman $\rho\uparrow$ & RMSE$\downarrow$ \\
+\midrule
+0\% & Uniform Random & $0.869 \pm 0.009$ & $0.968 \pm 0.004$ & $0.378 \pm 0.023$ \\
+    & Stratified Diff. & $0.878 \pm 0.020$ & $0.973 \pm 0.006$ & $0.361 \pm 0.045$ \\
+    & 2PL-Fisher & $0.892 \pm 0.023$ & $0.976 \pm 0.006$ & $0.398 \pm 0.040$ \\
+    & 4PL-Fisher (Unreg) & $0.874 \pm 0.026$ & $0.971 \pm 0.009$ & $0.334 \pm 0.052$ \\
+    & 4PL-Fisher (MAP-Reg) & $\mathbf{0.898 \pm 0.020}$ & $\mathbf{0.979 \pm 0.008}$ & $\mathbf{0.197 \pm 0.014}$ \\
+\midrule
+5\% & Uniform Random & $0.870 \pm 0.011$ & $0.968 \pm 0.005$ & $0.421 \pm 0.028$ \\
+    & Stratified Diff. & $0.881 \pm 0.026$ & $0.972 \pm 0.010$ & $0.416 \pm 0.047$ \\
+    & 2PL-Fisher & $0.891 \pm 0.019$ & $0.977 \pm 0.006$ & $0.435 \pm 0.056$ \\
+    & 4PL-Fisher (Unreg) & $0.882 \pm 0.027$ & $0.974 \pm 0.011$ & $0.353 \pm 0.054$ \\
+    & 4PL-Fisher (MAP-Reg) & $\mathbf{0.909 \pm 0.025}$ & $\mathbf{0.983 \pm 0.007}$ & $\mathbf{0.192 \pm 0.029}$ \\
+\midrule
+10\% & Uniform Random & $0.860 \pm 0.017$ & $0.964 \pm 0.007$ & $0.477 \pm 0.020$ \\
+     & Stratified Diff. & $0.846 \pm 0.030$ & $0.961 \pm 0.012$ & $0.475 \pm 0.034$ \\
+     & 2PL-Fisher & $0.887 \pm 0.031$ & $0.975 \pm 0.011$ & $0.494 \pm 0.023$ \\
+     & 4PL-Fisher (Unreg) & $0.878 \pm 0.048$ & $0.972 \pm 0.019$ & $0.360 \pm 0.059$ \\
+     & 4PL-Fisher (MAP-Reg) & $\mathbf{0.906 \pm 0.030}$ & $\mathbf{0.982 \pm 0.008}$ & $\mathbf{0.224 \pm 0.024}$ \\
+\midrule
+20\% & Uniform Random & $0.858 \pm 0.009$ & $0.964 \pm 0.005$ & $0.559 \pm 0.024$ \\
+     & Stratified Diff. & $0.860 \pm 0.027$ & $0.966 \pm 0.012$ & $0.541 \pm 0.049$ \\
+     & 2PL-Fisher & $0.883 \pm 0.017$ & $0.975 \pm 0.006$ & $0.554 \pm 0.039$ \\
+     & 4PL-Fisher (Unreg) & $0.869 \pm 0.023$ & $0.971 \pm 0.007$ & $0.362 \pm 0.049$ \\
+     & 4PL-Fisher (MAP-Reg) & $\mathbf{0.905 \pm 0.024}$ & $\mathbf{0.981 \pm 0.007}$ & $\mathbf{0.325 \pm 0.038}$ \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+\subsection{Auditing vs.\ Selection: The Ceiling Prior Trade-Off}
+Comparing Unreg and MAP-Reg on Experiment B points to a clear trade-off between diagnostic auditing and subset selection (Figure~\ref{fig:audit_scatter} and Table~\ref{tab:ablation_dmin}).
+
+Under unregularized 4PL, $1 - \hat{d}_j$ separates corrupted items with $0.8942 \pm 0.0199$ AUROC at $\eta = 10\%$, and pruning at $d_{\min} = 0.85$ lifts Kendall $\tau$ from $0.857$ to $0.878$ (recall $0.959$, precision $0.248$). Aggressive pruning carries a candidate-pool risk: at $\eta = 20\%$ and $K = 500$, Unreg hit a shortfall ($|\mathcal{V}_{\mathrm{clean}}| < 500$) in $1$ of $10$ seeds.
+
+Under MAP regularization, the $\mathrm{Beta}(8, 1)$ prior pulls mildly uncertain ceilings toward $1.0$. That shift raises flagging precision at $d_{\min} = 0.85$ from $0.248$ to $0.715$, but drops recall to $0.134$ and diagnostic AUROC to $0.6304 \pm 0.0376$, leaving $|\mathcal{V}_{\mathrm{clean}}| = 981.2 \pm 4.1$ with $0$ shortfalls across all seeds. MAP-Reg's downstream Kendall $\tau$ ($0.906$) and RMSE ($0.224$) remain unchanged across every $d_{\min}$ threshold from $0.00$ to $0.95$. Even when a corrupted item's $\hat{d}_j$ stays above $0.85$, a lowered $\hat{a}_j$ and attenuated Fisher information push it out of the top-$K$ greedy picks without hard pruning.
+
+\begin{table}[t]
+\centering
+\caption{Ceiling threshold $d_{\min}$ ablation at $\eta = 10\%$, $K = 100$ ($10$ seeds) comparing unregularized versus MAP-regularized 4PL.}
+\label{tab:ablation_dmin}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{lcccc|cccc}
+\toprule
+& \multicolumn{4}{c|}{4PL-Fisher (Unreg)} & \multicolumn{4}{c}{4PL-Fisher (MAP-Reg)} \\
+$d_{\min}$ & $|\mathcal{V}_{\mathrm{clean}}|$ & Prec. / Rec. & $\tau$ & RMSE & $|\mathcal{V}_{\mathrm{clean}}|$ & Prec. / Rec. & $\tau$ & RMSE \\
+\midrule
+0.00 (unfilt.) & 1000.0 & -- / -- & 0.857 & 0.380 & 1000.0 & -- / -- & 0.906 & 0.224 \\
+0.70 & 734.1 & 0.351 / 0.925 & 0.859 & 0.380 & 982.0 & 0.729 / 0.131 & 0.906 & 0.224 \\
+0.80 & 654.5 & 0.277 / 0.951 & 0.870 & 0.363 & 981.7 & 0.729 / 0.133 & 0.906 & 0.224 \\
+0.85 & 609.8 & 0.248 / 0.959 & 0.878 & 0.360 & 981.2 & 0.715 / 0.134 & 0.906 & 0.224 \\
+0.90 & 564.9 & 0.223 / 0.962 & 0.869 & 0.360 & 979.2 & 0.658 / 0.136 & 0.906 & 0.224 \\
+0.95 & 518.2 & 0.202 / 0.964 & 0.874 & 0.360 & 972.1 & 0.506 / 0.142 & 0.906 & 0.224 \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+\subsection{Small-Panel Stress Test on PSN-IRT}
+Table~\ref{tab:psn_irt} reports leave-one-model-out rank recovery on the $12$-model PSN-IRT matrix ($5{,}000$-item pool). With only $M_{\mathrm{cal}} = 11$ training models per fold, unregularized 4PL overfits asymptotes heavily, flagging $1{,}192$ items with $\hat{d}_j < 0.85$ and $209$ with $\hat{a}_j < 0.5$ ($|\mathcal{V}_{\mathrm{clean}}| = 3{,}768$) and dropping to $\tau = 0.697$ at $K = 50$.
+
+MAP regularization stabilizes this small-$M$ regime substantially: flagged counts drop to $0$ ($\hat{d}_j < 0.85$) and $6$ ($\hat{a}_j < 0.5$), lifting $K = 50$ Kendall $\tau$ from $0.697$ to $0.939$ (above 2PL-Fisher's $0.818$ and Stratified Difficulty's $0.879$) and tying 2PL-Fisher at $K = 200$ ($0.939$). At $K = 100$, MAP-Reg dips to $0.788$ while 2PL-Fisher reaches $0.970$. Because $12$ models form only $\binom{12}{2} = 66$ pairs, each single-pair inversion shifts Kendall $\tau$ by $0.030$, making $M = 12$ comparisons sensitive to individual budget slices.
+
+\begin{table}[t]
+\centering
+\caption{PSN-IRT 12-model leave-one-model-out Kendall $\tau$ ($5{,}000$-item pool; $|\mathcal{V}_{\mathrm{clean}}|$: Unreg $= 3{,}768$, MAP-Reg $= 4{,}994$).}
+\label{tab:psn_irt}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{lccccc}
 \toprule
 $K$ & Uniform & Strat.\ Diff. & 2PL-Fisher & 4PL (Unreg) & 4PL (MAP-Reg) \\
 \midrule
-50 & 0.848 & 0.879 & 0.818 & 0.697 & \textbf{0.939} \\
+50  & 0.848 & 0.879 & 0.818 & 0.697 & \textbf{0.939} \\
 100 & 0.848 & 0.758 & \textbf{0.970} & 0.818 & 0.788 \\
 200 & 0.848 & 0.636 & \textbf{0.939} & 0.848 & \textbf{0.939} \\
 \bottomrule
@@ -459,13 +358,26 @@ $K$ & Uniform & Strat.\ Diff. & 2PL-Fisher & 4PL (Unreg) & 4PL (MAP-Reg) \\
 }
 \end{table}
 
-\section{Limitations and Practical Guidance}
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.80\textwidth]{figures/fig_noise_comparison_reg.pdf}
+\caption{Held-out recovery at budget $K = 100$ across corruption rates $\eta \in \{0\%, 5\%, 10\%, 20\%\}$. Left: Kendall $\tau$. Right: Ability RMSE. MAP-regularized 4PL improves both ordinal ranking and latent scale calibration.}
+\label{fig:synth_sweep}
+\end{figure*}
 
-Our analytical bounds and empirical runs point to three concrete engineering takeaways and remaining limits:
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.80\textwidth]{figures/fig_audit_scatter_reg.pdf}
+\caption{Fitted $(\hat{a}_j, \hat{d}_j)$ scatter at $\eta = 10\%$ synthetic corruption (Seed $0$ shown; $10$-seed averages reported in text). Left: Unregularized 4PL separates corrupted items below $d_{\min} = 0.85$ ($10$-seed mean AUROC $0.894$) with slope spikes ($\hat{a}_j > 8$). Right: MAP priors reduce slope spikes ($10$-seed $p_{95} = 2.303$) and pull moderate ceilings toward $1.0$.}
+\label{fig:audit_scatter}
+\end{figure*}
+
+\section{Limitations and Practical Guidance}
+Our bounds and empirical runs indicate three practical takeaways and remaining limits:
 \begin{itemize}
-    \item \textbf{Decouple auditing from selection:} Use unregularized (or forced-ceiling contrast) 4PL when screening a benchmark for broken keys ($0.894$ AUROC), then refit with MAP priors ($\sigma_a = 0.6$, weak Beta asymptote priors) before running Fisher-information subsampling and ability scoring. Combining the two steps lets teams audit faulty questions cleanly without sacrificing downstream rank or calibration accuracy.
-    \item \textbf{Tailor ceiling priors to panel size:} On $M_{\text{cal}} = 50$ models, $\mathrm{Beta}(8, 1)$ nearly eliminates explicit threshold sensitivity while cutting RMSE in half. Exploring milder ceiling priors such as $\mathrm{Beta}(3, 1)$ or empirical Bayes shrinkage could preserve higher recall for $1 - \hat{d}_j$ flagging inside a single unified fit.
-    \item \textbf{Beyond unidimensional ability:} Scalar IRT compresses multi-domain suites onto one axis. Extending \eqref{eq:fisher_4pl} to multidimensional Fisher matrices under D-optimality ($\ln\det(\epsilon I + \sum_{j \in S} \mathbf{I}_j(\boldsymbol{\theta}))$) preserves submodularity while separating coding, mathematics, and retrieval performance cleanly.
+\item \textbf{Separate auditing from selection:} Run unregularized (or forced-ceiling contrast) 4PL when screening a benchmark for broken keys ($0.894$ AUROC), then refit with MAP priors ($\sigma_a = 0.6$, weak Beta asymptote priors) before running Fisher-information subsampling and ability scoring. Running the two steps separately avoids trading away audit recall or downstream calibration.
+\item \textbf{Match ceiling priors to panel size:} On $M_{\mathrm{cal}} = 50$ models, $\mathrm{Beta}(8,1)$ nearly removes threshold sensitivity while cutting RMSE in half. Milder ceiling priors such as $\mathrm{Beta}(3,1)$ or empirical Bayes shrinkage could retain higher recall for $1 - \hat{d}_j$ flagging in a single fit.
+\item \textbf{Beyond scalar ability:} One-dimensional IRT collapses multi-domain suites onto a single axis. Extending \eqref{eq:fisher_4pl} to multidimensional Fisher matrices under D-optimality ($\ln\det(\epsilon I + \sum_{j \in S} I_j(\theta))$) preserves submodularity while separating coding, mathematics, and retrieval performance cleanly.
 \end{itemize}
 
 \noindent\textbf{Code Availability.} Verification scripts, benchmark code, and raw CSV artifacts are publicly available at \url{https://github.com/arjunsingh213/4pl-benchmark-subsampling}.
@@ -481,22 +393,22 @@ M.~A. Barton and F.~M. Lord.
 
 \bibitem{land2026auditing}
 S.~Land and D.~M. Bikel.
-\newblock Auditing {LLM} benchmarks with item response theory.
+\newblock Auditing LLM benchmarks with item response theory.
 \newblock In {\em Proceedings of the 2026 Conference on Empirical Methods in Natural Language Processing (EMNLP)}, pages 18016--18039, 2026.
 
-\bibitem{maiapolo2024tinybenchmarks}
-F.~Maia~Polo, L.~Weber, L.~Choshen, Y.~Sun, G.~Xu, and M.~Yurochkin.
-\newblock tiny{B}enchmarks: evaluating {LLM}s with fewer examples.
+\bibitem{polo2024tinybenchmarks}
+F.~Maia Polo, L.~Weber, L.~Choshen, Y.~Sun, G.~Xu, and M.~Yurochkin.
+\newblock tinyBenchmarks: evaluating LLMs with fewer examples.
 \newblock In {\em Proceedings of the 41st International Conference on Machine Learning (ICML)}, PMLR 235, pages 34303--34326, 2024.
 
 \bibitem{nemhauser1978analysis}
 G.~L. Nemhauser, L.~A. Wolsey, and M.~L. Fisher.
-\newblock An analysis of approximations for maximizing submodular set functions--{I}.
+\newblock An analysis of approximations for maximizing submodular set functions---I.
 \newblock {\em Mathematical Programming}, 14(1):265--294, 1978.
 
-\bibitem{zhou2026psnirt}
+\bibitem{zhou2026lost}
 H.~Zhou, H.~Huang, Z.~Zhao, L.~Han, H.~Wang, K.~Chen, M.~Yang, W.~Bao, J.~Dong, B.~Xu, C.~Zhu, H.~Cao, and T.~Zhao.
-\newblock Lost in benchmarks? {R}ethinking large language model benchmarking with item response theory.
+\newblock Lost in benchmarks? Rethinking large language model benchmarking with item response theory.
 \newblock In {\em Proceedings of the AAAI Conference on Artificial Intelligence}, volume 40(41), pages 35085--35093, 2026.
 
 \end{thebibliography}
